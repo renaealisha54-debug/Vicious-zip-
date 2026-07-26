@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Needed to send commands to Termux (Termux must set allow-external-apps=true) -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="true"
+        android:label="Vicious Zip"
+        android:theme="@style/Theme.ViciousZip">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="Vicious Zip">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Shizuku requires this provider so it can attach to our process -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- Runs with shell (Shizuku) privileges once bound -->
+        <service
+            android:name=".shizuku.PrivilegedUserService"
+            android:exported="false" />
+    </application>
+</manifest>
