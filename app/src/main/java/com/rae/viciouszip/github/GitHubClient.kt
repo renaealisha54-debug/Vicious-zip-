@@ -63,7 +63,9 @@ class GitHubClient(private val token: String) {
         newText: String,
         commitMessage: String,
         existingSha: String?,
-        branch: String = "main"
+        branch: String = "main",
+        authorName: String? = null,
+        authorEmail: String? = null
     ) {
         val url = "https://api.github.com/repos/$owner/$repo/contents/$path"
         val body = JSONObject().apply {
@@ -71,6 +73,14 @@ class GitHubClient(private val token: String) {
             put("content", Base64.getEncoder().encodeToString(newText.toByteArray()))
             put("branch", branch)
             if (existingSha != null) put("sha", existingSha)
+            if (!authorName.isNullOrBlank() && !authorEmail.isNullOrBlank()) {
+                val committer = JSONObject().apply {
+                    put("name", authorName)
+                    put("email", authorEmail)
+                }
+                put("author", committer)
+                put("committer", committer)
+            }
         }
         val request = Request.Builder()
             .url(url)

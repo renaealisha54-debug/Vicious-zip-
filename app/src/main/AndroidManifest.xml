@@ -8,17 +8,25 @@
     <application
         android:allowBackup="true"
         android:label="Vicious Zip"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.ViciousZip">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".SplashActivity"
             android:exported="true"
-            android:label="Vicious Zip">
+            android:label="Vicious Zip"
+            android:theme="@style/Theme.ViciousZip.Splash">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:label="Vicious Zip" />
 
         <!-- Shizuku requires this provider so it can attach to our process -->
         <provider

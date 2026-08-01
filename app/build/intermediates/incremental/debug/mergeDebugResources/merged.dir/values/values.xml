@@ -3,6 +3,9 @@
     <attr format="reference" name="nestedScrollViewStyle"/>
     <color name="androidx_core_ripple_material_light">#1f000000</color>
     <color name="androidx_core_secondary_text_default_material_light">#8a000000</color>
+    <color name="brand_black">#0A0A0A</color>
+    <color name="brand_gold">#D4AF37</color>
+    <color name="brand_gold_dark">#8A6E1E</color>
     <color name="call_notification_answer_color">#1d873b</color>
     <color name="call_notification_decline_color">#d93025</color>
     <color name="notification_action_color_filter">#ffffffff</color>
@@ -205,7 +208,18 @@
         <item name="android:textColor">?android:attr/textColorSecondary</item>
     </style>
     <style name="TextAppearance.Compat.Notification.Title" parent="@android:style/TextAppearance.StatusBar.EventContent.Title"/>
-    <style name="Theme.ViciousZip" parent="android:Theme.Material.Light.NoActionBar"/>
+    <style name="Theme.ViciousZip" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/brand_gold</item>
+        <item name="android:colorPrimaryDark">@color/brand_black</item>
+        <item name="android:colorAccent">@color/brand_gold</item>
+        <item name="android:windowBackground">@color/brand_black</item>
+        <item name="android:navigationBarColor">@color/brand_black</item>
+        <item name="android:statusBarColor">@color/brand_black</item>
+    </style>
+    <style name="Theme.ViciousZip.Splash" parent="Theme.ViciousZip">
+        <item name="android:windowBackground">@color/brand_black</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
     <style name="Widget.Compat.NotificationActionContainer" parent=""/>
     <style name="Widget.Compat.NotificationActionText" parent=""/>
     <declare-styleable name="Capability">
@@ -235,23 +249,14 @@
         <attr format="reference" name="fontProviderCerts"/>
         
         <attr name="fontProviderFetchStrategy">
-            <!-- The blocking font fetch works as follows.
-              First, check the local cache, then if the requested font is not cached, request the
-              font from the provider and wait until it is finished.  You can change the length of
-              the timeout by modifying fontProviderFetchTimeout.  If the timeout happens, the
-              default typeface will be used instead. -->
+            
             <enum name="blocking" value="0"/>
-            <!-- The async font fetch works as follows.
-              First, check the local cache, then if the requeted font is not cached, trigger a
-              request the font and continue with layout inflation. Once the font fetch succeeds, the
-              target text view will be refreshed with the downloaded font data. The
-              fontProviderFetchTimeout will be ignored if async loading is specified. -->
+            
             <enum name="async" value="1"/>
         </attr>
         
         <attr format="integer" name="fontProviderFetchTimeout">
-            <!-- A special value for the timeout. In this case, the blocking font fetching will not
-              timeout and wait until a reply is received from the font provider. -->
+            
             <enum name="forever" value="-1"/>
         </attr>
         

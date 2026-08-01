@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rae.viciouszip.github.GitHubClient
 import com.rae.viciouszip.scan.ScanEngine
+import com.rae.viciouszip.settings.Settings
 import com.rae.viciouszip.shizuku.ShizukuManager
 import com.rae.viciouszip.termux.TermuxBridge
 import kotlinx.coroutines.launch
@@ -28,13 +30,34 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ViciousZipScreen() {
     val scope = rememberCoroutineScope()
-    var log by remember { mutableStateOf("Ready.") }
-    var scanPath by remember { mutableStateOf("/sdcard/Download/my-project") }
-    var findings by remember { mutableStateOf<List<ScanEngine.Finding>>(emptyList()) }
-    var ghToken by remember { mutableStateOf("") }
-    var ghOwner by remember { mutableStateOf("") }
-    var ghRepo by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val saved = remember { Settings.load(context) }
+
+    var log by remember { mutableStateOf("Ready.") }
+    var scanPath by remember { mutableStateOf(saved.scanPath) }
+    var recentScanPaths by remember { mutableStateOf(saved.recentScanPaths) }
+    var findings by remember { mutableStateOf<List<ScanEngine.Finding>>(emptyList()) }
+    var ghToken by remember { mutableStateOf(saved.ghToken) }
+    var ghOwner by remember { mutableStateOf(saved.ghOwner) }
+    var ghRepo by remember { mutableStateOf(saved.ghRepo) }
+    var userName by remember { mutableStateOf(saved.name) }
+    var userEmail by remember { mutableStateOf(saved.email) }
+
+    // Persist whenever any autofill field changes.
+    LaunchedEffect(scanPath, recentScanPaths, ghToken, ghOwner, ghRepo, userName, userEmail) {
+        Settings.save(
+            context,
+            Settings.Snapshot(
+                ghToken = ghToken,
+                ghOwner = ghOwner,
+                ghRepo = ghRepo,
+                scanPath = scanPath,
+                recentScanPaths = recentScanPaths,
+                name = userName,
+                email = userEmail
+            )
+        )
+    }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
@@ -79,6 +102,21 @@ fun ViciousZipScreen() {
 
                 // --- Scan ---
                 Text("Code scan", style = MaterialTheme.typography.titleMedium)
+                if (recentScanPaths.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        recentScanPaths.forEach { p ->
+                            AssistChip(
+                                onClick = { scanPath = p },
+                                label = { Text(p.substringAfterLast('/')) }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = scanPath,
                     onValueChange = { scanPath = it },
@@ -91,6 +129,7 @@ fun ViciousZipScreen() {
                         log = "Path does not exist or isn't readable: $scanPath"
                     } else {
                         findings = ScanEngine.scan(dir)
+                        recentScanPaths = Settings.withRecentPath(recentScanPaths, scanPath)
                         log = "Scan complete: ${findings.size} finding(s)."
                     }
                 }) { Text("Scan directory") }
@@ -110,6 +149,10 @@ fun ViciousZipScreen() {
                     modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(ghRepo, { ghRepo = it }, label = { Text("Repo") },
                     modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(userName, { userName = it }, label = { Text("Commit author name") },
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(userEmail, { userEmail = it }, label = { Text("Commit author email") },
+                    modifier = Modifier.fillMaxWidth())
                 Button(onClick = {
                     scope.launch {
                         try {
@@ -121,7 +164,9 @@ fun ViciousZipScreen() {
                             client.putFileContent(
                                 owner = ghOwner, repo = ghRepo, path = "SCAN_REPORT.md",
                                 newText = report, commitMessage = "Update scan report",
-                                existingSha = existing?.sha
+                                existingSha = existing?.sha,
+                                authorName = userName,
+                                authorEmail = userEmail
                             )
                             log = "Pushed SCAN_REPORT.md to $ghOwner/$ghRepo."
                         } catch (e: Exception) {

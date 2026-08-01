@@ -1,3 +1,12 @@
 R_DEF: Internal format may change without notice
 local
+color brand_black
+color brand_gold
+color brand_gold_dark
+drawable splash_zip_vicious
+layout activity_splash
+mipmap ic_launcher
+mipmap ic_launcher_foreground
+mipmap ic_launcher_round
 style Theme.ViciousZip
+style Theme.ViciousZip.Splash

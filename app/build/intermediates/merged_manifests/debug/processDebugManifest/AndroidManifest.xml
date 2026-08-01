@@ -24,18 +24,25 @@
         android:appComponentFactory="androidx.core.app.CoreComponentFactory"
         android:debuggable="true"
         android:extractNativeLibs="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="Vicious Zip"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.ViciousZip" >
         <activity
-            android:name="com.rae.viciouszip.MainActivity"
+            android:name="com.rae.viciouszip.SplashActivity"
             android:exported="true"
-            android:label="Vicious Zip" >
+            android:label="Vicious Zip"
+            android:theme="@style/Theme.ViciousZip.Splash" >
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name="com.rae.viciouszip.MainActivity"
+            android:exported="false"
+            android:label="Vicious Zip" />
 
         <!-- Shizuku requires this provider so it can attach to our process -->
         <provider

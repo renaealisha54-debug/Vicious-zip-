@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vicious Zip branding: gold dragon mark on near-black -->
+    <color name="brand_black">#0A0A0A</color>
+    <color name="brand_gold">#D4AF37</color>
+    <color name="brand_gold_dark">#8A6E1E</color>
+</resources>
