@@ -1,8 +1,14 @@
 package com.rae.viciouszip
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rae.viciouszip.github.GitHubClient
@@ -27,6 +34,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Converts a folder picked via ACTION_OPEN_DOCUMENT_TREE into a plain
+ * filesystem path so the existing java.io.File-based ScanEngine can use it
+ * unchanged. Works for folders on primary (internal) storage; folders on
+ * removable SD cards or other providers don't map to a direct path (SAF
+ * intentionally hides that), so this returns null in that case and the
+ * caller falls back to asking the user to type the path.
+ */
+private fun treeUriToPath(uri: Uri): String? {
+    val docId = DocumentsContract.getTreeDocumentId(uri)
+    val split = docId.split(":")
+    if (split.size >= 2 && split[0].equals("primary", ignoreCase = true)) {
+        val relative = split[1]
+        val base = Environment.getExternalStorageDirectory().absolutePath
+        return if (relative.isBlank()) base else "$base/$relative"
+    }
+    return null
+}
+
 @Composable
 fun ViciousZipScreen() {
     val scope = rememberCoroutineScope()
@@ -42,6 +68,24 @@ fun ViciousZipScreen() {
     var ghRepo by remember { mutableStateOf(saved.ghRepo) }
     var userName by remember { mutableStateOf(saved.name) }
     var userEmail by remember { mutableStateOf(saved.email) }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            val path = treeUriToPath(uri)
+            if (path != null) {
+                scanPath = path
+            } else {
+                log = "Picked a folder outside internal storage - SAF doesn't expose " +
+                    "a direct path for it. Please type the path manually, or pick a " +
+                    "folder under internal storage instead."
+            }
+        }
+    }
 
     // Persist whenever any autofill field changes.
     LaunchedEffect(scanPath, recentScanPaths, ghToken, ghOwner, ghRepo, userName, userEmail) {
@@ -117,12 +161,19 @@ fun ViciousZipScreen() {
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = scanPath,
-                    onValueChange = { scanPath = it },
-                    label = { Text("Project path") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = scanPath,
+                        onValueChange = { scanPath = it },
+                        label = { Text("Project path") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(onClick = { folderPicker.launch(null) }) { Text("Browse") }
+                }
                 Button(onClick = {
                     val dir = File(scanPath)
                     if (!dir.exists()) {
