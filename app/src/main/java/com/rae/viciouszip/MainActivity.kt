@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rae.viciouszip.github.GitHubClient
+import com.rae.viciouszip.scan.LogcatEngine
 import com.rae.viciouszip.scan.ScanEngine
 import com.rae.viciouszip.settings.Settings
 import com.rae.viciouszip.shizuku.ShizukuManager
@@ -174,16 +175,30 @@ fun ViciousZipScreen() {
                     )
                     Button(onClick = { folderPicker.launch(null) }) { Text("Browse") }
                 }
-                Button(onClick = {
-                    val dir = File(scanPath)
-                    if (!dir.exists()) {
-                        log = "Path does not exist or isn't readable: $scanPath"
-                    } else {
-                        findings = ScanEngine.scan(dir)
-                        recentScanPaths = Settings.withRecentPath(recentScanPaths, scanPath)
-                        log = "Scan complete: ${findings.size} finding(s)."
-                    }
-                }) { Text("Scan directory") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val dir = File(scanPath)
+                        if (!dir.exists()) {
+                            log = "Path does not exist or isn't readable: $scanPath"
+                        } else {
+                            findings = ScanEngine.scan(dir)
+                            recentScanPaths = Settings.withRecentPath(recentScanPaths, scanPath)
+                            log = "Scan complete: ${findings.size} finding(s)."
+                        }
+                    }) { Text("Scan directory") }
+
+                    Button(onClick = {
+                        val logcatFindings = LogcatEngine.scan()
+                        findings = findings + logcatFindings
+                        log = "Logcat capture complete: ${logcatFindings.size} finding(s) added " +
+                            "(own-process log only; ${findings.size} total)."
+                    }) { Text("Capture logcat") }
+
+                    Button(onClick = {
+                        findings = emptyList()
+                        log = "Findings cleared."
+                    }) { Text("Clear") }
+                }
 
                 findings.take(50).forEach { f ->
                     Text("[${f.severity}] ${f.file}:${f.line} - ${f.rule}: ${f.message}",
