@@ -9,10 +9,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,14 +37,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/**
- * Converts a folder picked via ACTION_OPEN_DOCUMENT_TREE into a plain
- * filesystem path so the existing java.io.File-based ScanEngine can use it
- * unchanged. Works for folders on primary (internal) storage; folders on
- * removable SD cards or other providers don't map to a direct path (SAF
- * intentionally hides that), so this returns null in that case and the
- * caller falls back to asking the user to type the path.
- */
 private fun treeUriToPath(uri: Uri): String? {
     val docId = DocumentsContract.getTreeDocumentId(uri)
     val split = docId.split(":")
@@ -52,6 +46,15 @@ private fun treeUriToPath(uri: Uri): String? {
         return if (relative.isBlank()) base else "$base/$relative"
     }
     return null
+}
+
+private fun loadInstalledApps(context: android.content.Context): List<Pair<String, String>> {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return pm.queryIntentActivities(intent, 0)
+        .map { it.activityInfo.loadLabel(pm).toString() to it.activityInfo.packageName }
+        .distinctBy { it.second }
+        .sortedBy { it.first.lowercase() }
 }
 
 @Composable
@@ -64,11 +67,17 @@ fun ViciousZipScreen() {
     var scanPath by remember { mutableStateOf(saved.scanPath) }
     var recentScanPaths by remember { mutableStateOf(saved.recentScanPaths) }
     var findings by remember { mutableStateOf<List<ScanEngine.Finding>>(emptyList()) }
+    var targetPackage by remember { mutableStateOf("") }
     var ghToken by remember { mutableStateOf(saved.ghToken) }
     var ghOwner by remember { mutableStateOf(saved.ghOwner) }
     var ghRepo by remember { mutableStateOf(saved.ghRepo) }
     var userName by remember { mutableStateOf(saved.name) }
     var userEmail by remember { mutableStateOf(saved.email) }
+
+    var apkInstallPath by remember { mutableStateOf("/sdcard/Download/vicious-zip-debug.apk") }
+    var showAppPicker by remember { mutableStateOf(false) }
+    var appSearchQuery by remember { mutableStateOf("") }
+    var installedApps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
 
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -88,7 +97,17 @@ fun ViciousZipScreen() {
         }
     }
 
-    // Persist whenever any autofill field changes.
+    val termuxPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        log = if (granted) {
+            val err = TermuxBridge.runCommand(context, "echo hello from vicious zip && uname -a")
+            err ?: "Sent command to Termux (check Termux notification/output)."
+        } else {
+            "RUN_COMMAND permission denied - Termux commands can't run without it."
+        }
+    }
+
     LaunchedEffect(scanPath, recentScanPaths, ghToken, ghOwner, ghRepo, userName, userEmail) {
         Settings.save(
             context,
@@ -104,6 +123,49 @@ fun ViciousZipScreen() {
         )
     }
 
+    if (showAppPicker) {
+        AlertDialog(
+            onDismissRequest = { showAppPicker = false },
+            title = { Text("Pick target app") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp)) {
+                    OutlinedTextField(
+                        value = appSearchQuery,
+                        onValueChange = { appSearchQuery = it },
+                        label = { Text("Search") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val filtered = installedApps.filter {
+                        appSearchQuery.isBlank() ||
+                            it.first.contains(appSearchQuery, ignoreCase = true) ||
+                            it.second.contains(appSearchQuery, ignoreCase = true)
+                    }
+                    LazyColumn {
+                        items(filtered) { (label, pkg) ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        targetPackage = pkg
+                                        showAppPicker = false
+                                        appSearchQuery = ""
+                                    }
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium)
+                                Text(pkg, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppPicker = false }) { Text("Close") }
+            }
+        )
+    }
+
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             Column(
@@ -115,7 +177,6 @@ fun ViciousZipScreen() {
             ) {
                 Text("Vicious Zip", style = MaterialTheme.typography.headlineMedium)
 
-                // --- Shizuku ---
                 Text("Shizuku", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
@@ -134,18 +195,44 @@ fun ViciousZipScreen() {
                     }) { Text("Run `id` as shell") }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = apkInstallPath,
+                        onValueChange = { apkInstallPath = it },
+                        label = { Text("APK path to install") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(onClick = {
+                        val result = ShizukuManager.execCommand("pm install -r '$apkInstallPath'")
+                        log = if (result.exitCode == 0) {
+                            "Installed $apkInstallPath via Shizuku."
+                        } else {
+                            "Install failed (exit=${result.exitCode}): ${result.output}"
+                        }
+                    }) { Text("Install APK") }
+                }
+
                 Divider()
 
-                // --- Termux ---
                 Text("Termux", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = {
-                    TermuxBridge.runCommand(context, "echo hello from vicious zip && uname -a")
-                    log = "Sent command to Termux (check Termux notification/output)."
+                    when {
+                        !TermuxBridge.isTermuxInstalled(context) ->
+                            log = "Termux isn't installed on this device."
+                        TermuxBridge.hasPermission(context) -> {
+                            val err = TermuxBridge.runCommand(context, "echo hello from vicious zip && uname -a")
+                            log = err ?: "Sent command to Termux (check Termux notification/output)."
+                        }
+                        else -> termuxPermissionLauncher.launch(TermuxBridge.PERMISSION)
+                    }
                 }) { Text("Run command in Termux") }
 
                 Divider()
 
-                // --- Scan ---
                 Text("Code scan", style = MaterialTheme.typography.titleMedium)
                 if (recentScanPaths.isNotEmpty()) {
                     Row(
@@ -192,13 +279,45 @@ fun ViciousZipScreen() {
                         findings = findings + logcatFindings
                         log = "Logcat capture complete: ${logcatFindings.size} finding(s) added " +
                             "(own-process log only; ${findings.size} total)."
-                    }) { Text("Capture logcat") }
+                    }) { Text("Capture logcat (this app)") }
 
                     Button(onClick = {
                         findings = emptyList()
                         log = "Findings cleared."
                     }) { Text("Clear") }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = targetPackage,
+                        onValueChange = { targetPackage = it },
+                        label = { Text("Target app package") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(onClick = {
+                        if (installedApps.isEmpty()) {
+                            installedApps = loadInstalledApps(context)
+                        }
+                        showAppPicker = true
+                    }) { Text("Pick app") }
+                }
+                Button(
+                    onClick = {
+                        if (targetPackage.isBlank()) {
+                            log = "Enter or pick the target app's package name first."
+                        } else {
+                            val logcatFindings = LogcatEngine.scanPackage(targetPackage.trim())
+                            findings = findings + logcatFindings
+                            log = "Shizuku logcat capture for $targetPackage: " +
+                                "${logcatFindings.size} finding(s) added (${findings.size} total)."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Capture via Shizuku") }
 
                 findings.take(50).forEach { f ->
                     Text("[${f.severity}] ${f.file}:${f.line} - ${f.rule}: ${f.message}",
@@ -207,17 +326,21 @@ fun ViciousZipScreen() {
 
                 Divider()
 
-                // --- GitHub ---
                 Text("GitHub", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(ghToken, { ghToken = it }, label = { Text("Personal access token") },
+                OutlinedTextField(
+                    value = ghToken,
+                    onValueChange = { ghToken = it },
+                    label = { Text("GitHub personal access token") },
+                    supportingText = { Text("Optional - only needed for \"Push scan report to GitHub\" below. Fine-grained PAT scoped to this repo, Contents: Read and write.") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(ghOwner, { ghOwner = it }, label = { Text("GitHub username") },
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(ghOwner, { ghOwner = it }, label = { Text("Owner") },
+                OutlinedTextField(ghRepo, { ghRepo = it }, label = { Text("GitHub repo name") },
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(ghRepo, { ghRepo = it }, label = { Text("Repo") },
+                OutlinedTextField(userName, { userName = it }, label = { Text("GitHub name") },
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(userName, { userName = it }, label = { Text("Commit author name") },
-                    modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(userEmail, { userEmail = it }, label = { Text("Commit author email") },
+                OutlinedTextField(userEmail, { userEmail = it }, label = { Text("GitHub email") },
                     modifier = Modifier.fillMaxWidth())
                 Button(onClick = {
                     scope.launch {

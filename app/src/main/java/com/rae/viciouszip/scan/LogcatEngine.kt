@@ -1,18 +1,25 @@
 package com.rae.viciouszip.scan
 
+import com.rae.viciouszip.shizuku.ShizukuManager
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
 /**
- * Captures this app's own recent logcat output (Android restricts full-device
- * READ_LOGS to system apps, so this reads the calling process's own entries -
- * which is the correct scope for an on-device crash/error monitor) and turns
- * crash traces, ANRs, and error-level lines into ScanEngine.Finding objects
- * so they render through the same Markdown report as static-scan findings.
+ * Captures logcat output and turns crash traces, ANRs, and error-level lines
+ * into ScanEngine.Finding objects so they render through the same Markdown
+ * report as static-scan findings.
+ *
+ * Two capture paths:
+ *  - captureRaw(): plain ProcessBuilder, own-process log only (Android
+ *    restricts full-device READ_LOGS to system apps on unrooted devices).
+ *  - captureViaShizuku(packageName): runs through ShizukuManager's
+ *    privileged shell, so on a rooted/Shizuku-granted device it can pull a
+ *    THIRD PARTY app's log by package name - this is the one that actually
+ *    matters for debugging a separate app running on the same device.
  */
 object LogcatEngine {
 
-    /** Runs `logcat -d` and returns the raw lines currently in the buffer, most-recent last. */
+    /** Own-process capture. Works with zero setup, but only sees this app's own lines. */
     fun captureRaw(maxLines: Int = 2000): List<String> {
         return try {
             val process = ProcessBuilder("logcat", "-d", "-v", "threadtime")
@@ -27,14 +34,39 @@ object LogcatEngine {
     }
 
     /**
-     * Parses raw logcat lines into Findings. Groups multi-line stack traces
-     * under a single CRITICAL finding anchored at the "FATAL EXCEPTION" /
-     * "ANR in" header line, and reports standalone E/ lines as WARNING.
+     * Full-device capture for [packageName]'s process, via Shizuku's privileged
+     * shell. Requires ShizukuManager already bound (permission granted + bind()
+     * called) - if not, returns a single explanatory line instead of failing silently.
      */
-    fun scan(maxLines: Int = 2000): List<ScanEngine.Finding> {
-        val lines = captureRaw(maxLines)
-        val findings = mutableListOf<ScanEngine.Finding>()
+    fun captureViaShizuku(packageName: String, maxLines: Int = 4000): List<String> {
+        if (!ShizukuManager.hasPermission) {
+            return listOf("LogcatEngine: Shizuku not permitted/bound - grant + bind first (Shizuku section above).")
+        }
+        val cmd = """
+            pid=$(pidof $packageName 2>/dev/null | tr ' ' '\n' | head -n1)
+            if [ -n "${'$'}pid" ]; then
+                logcat -d -v threadtime --pid=${'$'}pid -t $maxLines
+            else
+                logcat -d -v threadtime -t $maxLines | grep -i "$packageName"
+            fi
+        """.trimIndent()
+        val result = ShizukuManager.execCommand(cmd)
+        if (result.exitCode != 0 && result.output.isBlank()) {
+            return listOf("LogcatEngine: Shizuku command failed (exit=${result.exitCode}). Is $packageName installed/running?")
+        }
+        val lines = result.output.lines().filter { it.isNotBlank() }
+        return if (lines.size > maxLines) lines.takeLast(maxLines) else lines
+    }
 
+    /** Parses this app's own logcat into Findings. */
+    fun scan(maxLines: Int = 2000): List<ScanEngine.Finding> = parse(captureRaw(maxLines))
+
+    /** Parses [packageName]'s logcat (via Shizuku) into Findings. */
+    fun scanPackage(packageName: String, maxLines: Int = 4000): List<ScanEngine.Finding> =
+        parse(captureViaShizuku(packageName, maxLines), sourceTag = packageName)
+
+    private fun parse(lines: List<String>, sourceTag: String = "logcat"): List<ScanEngine.Finding> {
+        val findings = mutableListOf<ScanEngine.Finding>()
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
@@ -43,7 +75,7 @@ object LogcatEngine {
                     val trace = collectTrace(lines, i)
                     findings.add(
                         ScanEngine.Finding(
-                            file = "logcat",
+                            file = sourceTag,
                             line = i + 1,
                             severity = ScanEngine.Severity.CRITICAL,
                             rule = "crash-fatal-exception",
@@ -56,7 +88,7 @@ object LogcatEngine {
                 line.contains("ANR in") -> {
                     findings.add(
                         ScanEngine.Finding(
-                            file = "logcat",
+                            file = sourceTag,
                             line = i + 1,
                             severity = ScanEngine.Severity.CRITICAL,
                             rule = "anr",
@@ -64,14 +96,14 @@ object LogcatEngine {
                         )
                     )
                 }
-                Regex("""^\S+\s+\S+\s+\d+\s+\d+\s+E\s""").containsMatchIn(line) -> {
+                Regex("""\bE\s+\S+:\s""").containsMatchIn(line) -> {
                     findings.add(
                         ScanEngine.Finding(
-                            file = "logcat",
+                            file = sourceTag,
                             line = i + 1,
                             severity = ScanEngine.Severity.WARNING,
                             rule = "logcat-error",
-                            message = line.substringAfter("E ").take(160).ifBlank { line.take(160) }
+                            message = line.take(160)
                         )
                     )
                 }
